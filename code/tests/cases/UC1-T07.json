@@ -1,0 +1,7 @@
+{
+  "case_id": "UC1-T07",
+  "title": "Evaluation test case 7 for INV-21704",
+  "input": {
+    "invoice_id": "INV-21704"
+  }
+}

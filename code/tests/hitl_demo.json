@@ -1,0 +1,59 @@
+{
+  "case_id": "UC1-S02",
+  "decision": "hold",
+  "reason_code": "QTY_SHORT",
+  "amount": 1351706.41,
+  "citations": [
+    "PO-7896",
+    "GRN-5825",
+    "INV-20041-L2"
+  ],
+  "needs_human": true,
+  "trace_id": "trace-UC1-S02-f2569689",
+  "other_reasons": [],
+  "orchestrator_plan": [
+    "DuplicateAndFraudSpecialist",
+    "AgreementAndDocSpecialist",
+    "ThreeWayMatchSpecialist"
+  ],
+  "lines": [
+    {
+      "line_id": "INV-20041-L1",
+      "item_code": "IT-2133",
+      "inv_qty": 60.0,
+      "inv_price": 8249.02,
+      "inv_gst_rate": 28.0,
+      "issues": [],
+      "received_qty": 60.0,
+      "expected_price": 8249.02,
+      "applied_agreement": null,
+      "expected_gst_rate": 28.0
+    },
+    {
+      "line_id": "INV-20041-L2",
+      "item_code": "IT-2094",
+      "inv_qty": 46.0,
+      "inv_price": 6849.43,
+      "inv_gst_rate": 18.0,
+      "issues": [
+        "QTY_SHORT: invoiced 46.0, received 40.0"
+      ],
+      "received_qty": 40.0,
+      "expected_price": 6849.43,
+      "applied_agreement": null,
+      "expected_gst_rate": 18.0
+    },
+    {
+      "line_id": "INV-20041-L3",
+      "item_code": "IT-2106",
+      "inv_qty": 33.0,
+      "inv_price": 8200.63,
+      "inv_gst_rate": 28.0,
+      "issues": [],
+      "received_qty": 33.0,
+      "expected_price": 8200.63,
+      "applied_agreement": null,
+      "expected_gst_rate": 28.0
+    }
+  ]
+}

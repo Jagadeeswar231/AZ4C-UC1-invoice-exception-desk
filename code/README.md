@@ -1,27 +1,30 @@
-# Invoice exception desk
+# AP Invoice Exception Desk (AZ4C-UC1)
 
-Replace each note below with your own text.
+Multi-agent Accounts Payable (AP) invoice exception resolution desk built for **Kestrel Auto Components Pvt Ltd** (AZ4C-UC1). The system orchestrates specialized AI agents and deterministic ERP/document tools to evaluate incoming supplier invoices against purchase orders, goods receipts (GRNs), item tax rates, vendor master records, and signed vendor price agreements.
 
-## Set up and run
+## Setup
 
-How to install and run your system, starting from a fresh clone.
+- Python 3.12+
+- Dependencies in code/requirements.txt (google-genai==1.5.0, groq==0.18.0, pydantic==2.10.6)
 
-## Design
+`powershell
+cd code
+py -3.12 -m venv .venv
+.\.venv\Scripts\Activate.ps1
+pip install -r requirements.txt
+copy .env.example .env
+`
 
-How the work is split between agents, what each one does, and how the orchestrator decides what runs next. Link your diagram in `docs/`.
+Add GEMINI_API_KEY (and optionally GROQ_API_KEY) to code/.env. Never commit code/.env.
 
-## Tools
+## CLI Commands
 
-The tools your agents use, what they take and return, and how tool errors are handled.
-
-## Models used and why
-
-Which models you used for which agent, and why.
-
-## Failure handling
-
-What happens on rate limits, bad model replies, failed tools and missing data.
-
-## Tests and score
-
-Your test cases in `tests/`, how you chose them, and your score.
+- Run single case (pauses for human approval if needs_human is true):
+ python -m app run --case ../samples/UC1-S02.json --out tests/hitl_demo.json
+- Resume paused run:
+ python -m app approve <RUN_ID> --action approve
+- Run in auto-approve mode:
+ python -m app run --case ../samples/UC1-S01.json --out tests/sample_out.json --auto-approve
+- Evaluate sample cases or 20-case test suite (writes code/tests/score.json):
+ python -m app eval --cases ../samples
+ python -m app eval --cases tests/cases

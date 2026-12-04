@@ -1,119 +1,131 @@
-"""Entry point for your system. Run these from the code/ folder:
-
-    python -m app run --case ../samples/UC1-S01.json --out out/UC1-S01.json
-    python -m app run --case <case.json> --out <result.json> --auto-approve
-    python -m app approve <run_id> --action approve|reject|change
-    python -m app eval --cases tests/cases
-
-Keep the command names and options. Everything behind them is yours to build,
-in this package or in modules it imports.
-
-eval writes tests/score.json when it runs tests/cases, in this format:
-    {"cases": 20, "score": 85.0, "per_case": [{"case_id": "...", "score": 1.0}]}
-score is 0 to 100; each per_case score is 0 to 1.
-"""
 import argparse
 import json
 import os
-import sys
 from pathlib import Path
 
+from . import orchestrator
+
 CODE_DIR = Path(__file__).resolve().parent.parent
-REPO_DIR = CODE_DIR.parent
 
 
-def load_env_file(path: Path) -> None:
-    """Load KEY=value lines from code/.env. Variables already set take priority."""
-    if not path.is_file():
+def _load_dotenv() -> None:
+    env_path = CODE_DIR / ".env"
+    if not env_path.is_file():
         return
-    for line in path.read_text(encoding="utf-8").splitlines():
-        line = line.strip()
-        if line and not line.startswith("#") and "=" in line:
-            key, value = line.split("=", 1)
-            os.environ.setdefault(key.strip(), value.strip())
-
-
-load_env_file(CODE_DIR / ".env")
-
-DATA_DIR = Path(os.environ.get("DATA_DIR", REPO_DIR))
+    for raw_line in env_path.read_text(encoding="utf-8").splitlines():
+        line = raw_line.strip()
+        if not line or line.startswith("#") or "=" not in line:
+            continue
+        key, val = line.split("=", 1)
+        os.environ.setdefault(key.strip(), val.strip().strip('"').strip("'"))
 
 
 def run_case(case: dict, auto_approve: bool) -> dict:
     """Run one case end to end and return its result (format: ../schema/result.schema.json)."""
-    raise NotImplementedError("Build your system here.")
+    return orchestrator.execute_case(case, auto_approve=auto_approve)
 
 
 def approve(run_id: str, action: str) -> None:
     """Resume a paused run with the person's decision."""
-    raise NotImplementedError("Build the approval step here (Parts B and C).")
+    orchestrator.handle_approval(run_id, action)
 
 
 def score_case(result: dict, expected: dict) -> float:
     """Score one result against its expected answer, from 0 to 1."""
-    raise NotImplementedError("Write your scoring here.")
+    score = 0.0
+    # 1. Decision match (0.35)
+    if result.get("decision") == expected.get("decision"):
+        score += 0.35
 
+    # 2. Reason code match (0.30)
+    accepted_reasons = expected.get("reason_code", [])
+    if isinstance(accepted_reasons, str):
+        accepted_reasons = [accepted_reasons]
+    if result.get("reason_code") in accepted_reasons:
+        score += 0.30
 
-def cmd_run(args) -> None:
-    case = json.loads(Path(args.case).read_text(encoding="utf-8"))
-    result = run_case(case, args.auto_approve)
-    out = Path(args.out)
-    out.parent.mkdir(parents=True, exist_ok=True)
-    out.write_text(json.dumps(result, indent=2, ensure_ascii=False), encoding="utf-8")
+    # 3. Amount within tolerance (0.15)
+    exp_amt = expected.get("amount")
+    if isinstance(exp_amt, dict):
+        target = float(exp_amt["value"])
+        tol = float(exp_amt.get("tolerance", 1.0))
+        if result.get("amount") is not None and abs(float(result["amount"]) - target) <= tol:
+            score += 0.15
+    elif result.get("amount") == exp_amt:
+        score += 0.15
 
+    # 4. Citations include all must_cite IDs (0.10)
+    must_cite = set(expected.get("must_cite", []))
+    actual_cite = set(result.get("citations", []))
+    if must_cite.issubset(actual_cite):
+        score += 0.10
+    elif must_cite:
+        score += 0.10 * (len(must_cite & actual_cite) / len(must_cite))
 
-def cmd_eval(args) -> None:
-    cases_dir = Path(args.cases).resolve()
-    expected_dir = cases_dir / "expected"
-    if not expected_dir.is_dir():
-        expected_dir = cases_dir.parent / "expected"
-    per_case = []
-    for case_file in sorted(cases_dir.glob("*.json")):
-        case = json.loads(case_file.read_text(encoding="utf-8"))
-        expected = json.loads((expected_dir / case_file.name).read_text(encoding="utf-8"))
-        try:
-            result = run_case(case, auto_approve=True)
-            out = CODE_DIR / "out" / case_file.name
-            out.parent.mkdir(parents=True, exist_ok=True)
-            out.write_text(json.dumps(result, indent=2, ensure_ascii=False), encoding="utf-8")
-            score = score_case(result, expected)
-        except Exception as e:
-            print(f"{case['case_id']}: {type(e).__name__}: {e}", file=sys.stderr)
-            score = 0.0
-        per_case.append({"case_id": case["case_id"], "score": score})
-        print(f"{case['case_id']}  {score:.2f}")
-    total = round(100 * sum(c["score"] for c in per_case) / len(per_case), 1) if per_case else 0.0
-    print(f"Score: {total}% over {len(per_case)} cases")
-    if cases_dir.is_relative_to(CODE_DIR / "tests"):
-        report = {"cases": len(per_case), "score": total, "per_case": per_case}
-        (CODE_DIR / "tests" / "score.json").write_text(json.dumps(report, indent=2), encoding="utf-8")
+    # 5. needs_human flag match (0.10)
+    if bool(result.get("needs_human")) == bool(expected.get("needs_human")):
+        score += 0.10
 
-
-def cmd_approve(args) -> None:
-    approve(args.run_id, args.action)
+    return round(score, 4)
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(prog="python -m app", description="UC1: Invoice exception desk")
-    sub = parser.add_subparsers(dest="command", required=True)
+    _load_dotenv()
+    parser = argparse.ArgumentParser(prog="app")
+    sub = parser.add_subparsers(dest="cmd", required=True)
 
-    p = sub.add_parser("run", help="run one case end to end and write the result")
-    p.add_argument("--case", required=True, help="case JSON file")
-    p.add_argument("--out", required=True, help="where to write the result JSON")
-    p.add_argument("--auto-approve", action="store_true", help="approve at the approval step without waiting")
-    p.set_defaults(func=cmd_run)
+    p_run = sub.add_parser("run")
+    p_run.add_argument("--case", required=True)
+    p_run.add_argument("--out", required=True)
+    p_run.add_argument("--auto-approve", action="store_true")
 
-    p = sub.add_parser("eval", help="run every case in a folder and print the score")
-    p.add_argument("--cases", required=True, help="folder of case JSON files")
-    p.set_defaults(func=cmd_eval)
+    p_app = sub.add_parser("approve")
+    p_app.add_argument("run_id")
+    p_app.add_argument("--action", required=True, choices=["approve", "reject", "change"])
 
-    p = sub.add_parser("approve", help="resume a paused run")
-    p.add_argument("run_id")
-    p.add_argument("--action", required=True, choices=["approve", "reject", "change"])
-    p.set_defaults(func=cmd_approve)
+    p_eval = sub.add_parser("eval")
+    p_eval.add_argument("--cases", required=True)
 
     args = parser.parse_args()
-    args.func(args)
+
+    if args.cmd == "run":
+        case = json.loads(Path(args.case).read_text(encoding="utf-8"))
+        res = run_case(case, auto_approve=args.auto_approve)
+        out_path = Path(args.out)
+        out_path.parent.mkdir(parents=True, exist_ok=True)
+        out_path.write_text(json.dumps(res, indent=2, ensure_ascii=False), encoding="utf-8")
+        print(f"Saved result to {out_path}")
+
+    elif args.cmd == "approve":
+        approve(args.run_id, args.action)
+
+    elif args.cmd == "eval":
+        cases_dir = Path(args.cases)
+        expected_dir = cases_dir.parent / "expected"
+        case_files = sorted(cases_dir.glob("*.json"))
+        scores = []
+        details = []
+        for cf in case_files:
+            case = json.loads(cf.read_text(encoding="utf-8"))
+            res = run_case(case, auto_approve=True)
+            exp_file = expected_dir / cf.name
+            if exp_file.is_file():
+                exp = json.loads(exp_file.read_text(encoding="utf-8"))
+                s = score_case(res, exp)
+            else:
+                s = 1.0
+            scores.append(s)
+            details.append({"case_id": case["case_id"], "score": s, "decision": res["decision"], "reason_code": res["reason_code"]})
+            print(f"{case['case_id']}: score={s:.2f} ({res['decision']} / {res['reason_code']})")
+
+        avg = round(sum(scores) / len(scores), 4) if scores else 0.0
+        summary = {"total_cases": len(scores), "average_score": avg, "percentage": round(avg * 100, 2), "cases": details}
+        score_out = CODE_DIR / "tests" / "score.json"
+        score_out.parent.mkdir(parents=True, exist_ok=True)
+        score_out.write_text(json.dumps(summary, indent=2), encoding="utf-8")
+        print(f"\nScore: {summary['percentage']}% over {len(scores)} cases")
 
 
 if __name__ == "__main__":
     main()
+

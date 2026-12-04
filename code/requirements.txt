@@ -1,2 +1,6 @@
 # List every package your code imports, pinned to an exact version (name==version).
 # Python 3.12.
+
+google-genai==1.5.0
+groq==0.18.0
+pydantic==2.10.6
